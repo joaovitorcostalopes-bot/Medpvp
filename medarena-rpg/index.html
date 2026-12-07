@@ -1,0 +1,693 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>MedArena RPG — Duelos de Residência Médica</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700;800&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="css/styles.css" />
+  <!-- PeerJS para salas PvP Online Peer-to-Peer sem necessidade de servidor dedicado -->
+  <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js" defer></script>
+</head>
+<body>
+  <div class="bg-backdrop"></div>
+  <div class="bg-vignette"></div>
+
+  <!-- TOPBAR / HUD DO HERÓI -->
+  <header class="topbar" id="mainTopbar">
+    <div class="brand">
+      <span class="brand-crest">⚕️</span>
+      <div>
+        <h1 class="brand-title">MEDARENA <span>RPG</span></h1>
+        <p class="brand-sub">Ordem Arcana da Residência Médica</p>
+      </div>
+    </div>
+
+    <nav class="main-nav" id="mainNav">
+      <button class="nav-btn active" data-tab="lobby">⚔️ Arena PvP</button>
+      <button class="nav-btn" data-tab="arsenal">🛡️ Herói &amp; Arsenal <span class="badge-unlock hidden" id="arsenalUnlockBadge">NOVO</span></button>
+      <button class="nav-btn" data-tab="grimoire">📜 Grimório de Questões</button>
+      <button class="nav-btn" data-tab="chronicles">🏆 Crônicas &amp; Regras</button>
+    </nav>
+
+    <div class="hero-hud" id="heroHud">
+      <img src="assets/class-mage.jpg" alt="Avatar" class="hud-avatar" id="hudAvatar" />
+      <div class="hud-details" id="hudOpenProfiles" title="Clique para trocar de jogador ou gerenciar saves" style="cursor:pointer;">
+        <div class="hud-top-row">
+          <span class="hud-name" id="hudName">Dr. Arcano</span>
+          <span class="hud-lvl" id="hudLevel">Nv. 1</span>
+        </div>
+        <div class="hud-rank" id="hudRank">Interno das Sombras</div>
+        <div class="xp-bar-mini" title="Experiência acumulada para desbloquear novos itens">
+          <div class="xp-bar-fill" id="hudXpFill" style="width: 0%"></div>
+          <span class="xp-bar-text" id="hudXpText">0 / 100 XP</span>
+        </div>
+      </div>
+      <button class="btn-ghost-sm" id="btnTopProfiles" title="Trocar de jogador ou exportar/importar save">👥 Perfis &amp; Save</button>
+      <button class="sfx-btn" id="btnToggleSfx" title="Ativar/Desativar efeitos sonoros">🔊</button>
+    </div>
+  </header>
+
+  <!-- CONTAINER PRINCIPAL -->
+  <main class="app-container">
+
+    <!-- ==================== ABA 1: LOBBY / ARENA PVP ==================== -->
+    <section class="tab-panel active" id="tab-lobby">
+      <div class="lobby-grid">
+
+        <!-- Card Esquerdo: Resumo do Combatente Atual -->
+        <aside class="panel hero-preview-card">
+          <div class="panel-header">
+            <h2>Seu Combatente</h2>
+            <button class="btn-ghost-sm" id="btnQuickArsenal">Trocar Itens →</button>
+          </div>
+
+          <!-- Seletor Rápido de Jogadores & Save na Tela Inicial -->
+          <div class="quick-profile-switcher">
+            <div class="qps-header">
+              <label for="selQuickProfile">👥 Jogador Ativo</label>
+              <span class="autosave-pill" id="lblAutosaveStatus">✓ Salvo auto</span>
+            </div>
+            <select id="selQuickProfile" title="Trocar rapidamente de jogador"></select>
+            <div class="qps-actions">
+              <button type="button" class="btn-ghost-sm" id="btnQuickNewPlayer">➕ Novo Jogador</button>
+              <button type="button" class="btn-ghost-sm" id="btnOpenSaveModal">💾 Exportar / Importar Save</button>
+            </div>
+          </div>
+
+          <div class="fighter-showcase">
+            <div class="portrait-frame">
+              <img src="assets/class-mage.jpg" alt="Classe" id="lobbyPortrait" />
+              <span class="class-pill" id="lobbyClassPill">🔮 Mago Clínico</span>
+            </div>
+
+            <div class="quick-name-row">
+              <label for="inputQuickName">Renomear Jogador Atual</label>
+              <input type="text" id="inputQuickName" maxlength="24" placeholder="Ex: Dra. Helena" />
+            </div>
+
+            <div class="stats-mini-grid" id="lobbyStatsGrid">
+              <!-- Preenchido via JS -->
+            </div>
+
+            <div class="equipped-strip-box">
+              <span class="strip-title">Relíquias Equipadas</span>
+              <div class="equipped-strip" id="lobbyEquippedStrip"></div>
+            </div>
+          </div>
+        </aside>
+
+        <!-- Card Central/Direito: Modos de Jogo (PvP Online & Treino vs Bot) -->
+        <div class="lobby-modes">
+
+          <!-- Configuração da Prova -->
+          <div class="panel exam-config-panel">
+            <div class="panel-header">
+              <h2>⚙️ Configuração do Caderno de Prova</h2>
+              <span class="muted-note">Ambos os duelistas abrem exatamente a mesma prova</span>
+            </div>
+            <div class="config-row">
+              <div class="form-group">
+                <label for="selArea">Frente / Bloco da Prova</label>
+                <select id="selArea">
+                  <option value="TODAS">🌟 Prova Geral do Módulo (Todos os 35 Temas)</option>
+                  <optgroup label="Por Frente da Faculdade">
+                    <option value="CAT:Tutorias">🧠 Tutorias (DRC, ITU, Neuro e Reumato — 9 temas)</option>
+                    <option value="CAT:Seminários">🎤 Seminários (Ca Pele, Hemoterapia, Fibro, K+ — 5 temas)</option>
+                    <option value="CAT:Aulas CM">🔮 Aulas CM (Hanseníase, Nefro, Neuro, Linfoma — 10 temas)</option>
+                    <option value="CAT:Aulas CC">⚔️ Aulas CC (Vascular, Próstata e Gastro-Onco — 11 temas)</option>
+                  </optgroup>
+                  <optgroup label="Por Especialidade / Afinidade RPG">
+                    <option value="AREA:Nefrologia & Potássio">⚗️ Nefrologia, Litíase &amp; Distúrbios do K+</option>
+                    <option value="AREA:Neurologia">🔮 Neurologia (SGB, Parkinson, Epilepsia, Demências, AVE)</option>
+                    <option value="AREA:Reumatologia">🌙 Reumatologia (Gota, AR, EA, LES, Fibro, Laboratório)</option>
+                    <option value="AREA:Dermato & Hemato">🛡️ Dermato, Hanseníase, Linfomas &amp; Hemoterapia</option>
+                    <option value="AREA:Clínica Cirúrgica">⚔️ Clínica Cirúrgica (Vascular, Uro e Gastro-Onco)</option>
+                  </optgroup>
+                </select>
+              </div>
+              <div class="form-group">
+                <label for="selCount">Nº de Questões</label>
+                <select id="selCount">
+                  <option value="5">5 Questões (Duelo Rápido)</option>
+                  <option value="9" selected>9 Questões (Rodada de Tutoria)</option>
+                  <option value="15">15 Questões (Plantão Intenso)</option>
+                  <option value="35">35 Questões (Simulado Completo do Módulo)</option>
+                </select>
+              </div>
+              <div class="form-group">
+                <label for="selTimer">Tempo por Questão</label>
+                <select id="selTimer">
+                  <option value="30">30 segundos (Frenético)</option>
+                  <option value="45" selected>45 segundos (Clássico)</option>
+                  <option value="60">60 segundos (Estratégico)</option>
+                  <option value="90">90 segundos (Caso Longo)</option>
+                </select>
+              </div>
+            </div>
+          </div>
+
+          <!-- Grid PvP Online vs Desafio Solo -->
+          <div class="duel-cards-grid">
+
+            <!-- Card PvP 1v1 em Tempo Real -->
+            <div class="panel mode-card pvp-card">
+              <div class="mode-badge">MULTIPLAYER EM TEMPO REAL</div>
+              <h3>⚔️ Duelo PvP (1 vs 1)</h3>
+              <p class="mode-desc">
+                Crie uma sala e envie o código (ou link direto) para um colega — ou abra em duas abas para testar agora mesmo!
+              </p>
+
+              <div class="pvp-actions" id="pvpIdleBox">
+                <button class="btn-gold btn-block" id="btnCreateRoom">
+                  🏰 Criar Sala de Duelo PvP
+                </button>
+
+                <div class="divider-or"><span>OU ENTRE EM UMA SALA</span></div>
+
+                <div class="join-row">
+                  <input type="text" id="inputRoomCode" maxlength="8" placeholder="CÓDIGO (ex: A7K9P2)" />
+                  <button class="btn-crimson" id="btnJoinRoom">Entrar</button>
+                </div>
+              </div>
+
+              <!-- Sala de Espera (Lobby Conectado) -->
+              <div class="waiting-room hidden" id="pvpWaitingBox">
+                <div class="room-code-banner">
+                  <span class="rc-label">CÓDIGO DA SALA</span>
+                  <strong class="rc-value" id="lblRoomCode">------</strong>
+                  <div class="rc-buttons">
+                    <button class="btn-ghost-sm" id="btnCopyCode">📋 Código</button>
+                    <button class="btn-ghost-sm" id="btnCopyLink">🔗 Copiar Link</button>
+                  </div>
+                </div>
+
+                <div class="versus-staging">
+                  <div class="stage-slot" id="stageHost">
+                    <span class="stage-role">Anfitrião</span>
+                    <strong id="stageHostName">Você</strong>
+                    <small id="stageHostClass">Mago Clínico</small>
+                  </div>
+                  <div class="stage-vs">VS</div>
+                  <div class="stage-slot waiting" id="stageGuest">
+                    <span class="stage-role">Desafiante</span>
+                    <strong id="stageGuestName">Aguardando rival...</strong>
+                    <small id="stageGuestClass">Envie o código ou abra outra aba</small>
+                  </div>
+                </div>
+
+                <p class="room-status-msg" id="lblRoomStatus">Conectando orbe arcano...</p>
+
+                <div class="waiting-actions">
+                  <button class="btn-gold hidden" id="btnStartPvpMatch">🔥 Iniciar Prova &amp; Luta!</button>
+                  <button class="btn-outline" id="btnCancelRoom">Sair da Sala</button>
+                </div>
+              </div>
+            </div>
+
+            <!-- Card Modo Contra Bot (Treino & Farm de XP) -->
+            <div class="panel mode-card bot-card">
+              <div class="mode-badge badge-emerald">TREINO SOLO &amp; FARM DE XP</div>
+              <h3>🐉 Arena dos Preceptores (vs Bot)</h3>
+              <p class="mode-desc">
+                Enfrente rivais controlados pela IA médica para treinar questões de residência, testar builds e ganhar XP para liberar equipamentos!
+              </p>
+
+              <div class="bot-tier-list">
+                <label class="bot-option">
+                  <input type="radio" name="botDifficulty" value="easy" />
+                  <div class="bot-option-body">
+                    <div>
+                      <strong>Golem Interno R1</strong>
+                      <small>~48% acerto • Nv. 2 • Vitória: +40 XP base</small>
+                    </div>
+                    <span class="tier-tag easy">Fácil</span>
+                  </div>
+                </label>
+
+                <label class="bot-option">
+                  <input type="radio" name="botDifficulty" value="medium" checked />
+                  <div class="bot-option-body">
+                    <div>
+                      <strong>Dr. Malakor (R2 Sombrio)</strong>
+                      <small>~70% acerto • Nv. 7 (Itens Raros) • Vitória: +65 XP base</small>
+                    </div>
+                    <span class="tier-tag medium">Médio</span>
+                  </div>
+                </label>
+
+                <label class="bot-option">
+                  <input type="radio" name="botDifficulty" value="hard" />
+                  <div class="bot-option-body">
+                    <div>
+                      <strong>Arquimago Preceptor</strong>
+                      <small>~86% acerto • Nv. 13 (Itens Épicos) • Vitória: +100 XP base</small>
+                    </div>
+                    <span class="tier-tag hard">Chefe</span>
+                  </div>
+                </label>
+              </div>
+
+              <button class="btn-emerald btn-block" id="btnStartBotMatch">
+                ⚡ Iniciar Duelo Contra Rival IA
+              </button>
+            </div>
+
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== ABA 2: HERÓI & ARSENAL (ITENS POR XP) ==================== -->
+    <section class="tab-panel" id="tab-arsenal">
+      <div class="arsenal-layout">
+
+        <!-- Seleção de Classe e Atributos Detalhados -->
+        <div class="panel class-selector-panel">
+          <div class="panel-header">
+            <h2>🧬 Linhagem Médica (Classe)</h2>
+            <span class="xp-pill-large" id="arsenalXpBadge">0 XP Total</span>
+          </div>
+
+          <div class="classes-list" id="classesList">
+            <!-- Renderizado via JS -->
+          </div>
+
+          <div class="hero-full-stats" id="arsenalFullStats">
+            <!-- Atributos totais calculados (Classe + Nível + 3 Itens) -->
+          </div>
+        </div>
+
+        <!-- Inventário & Loja de Desbloqueio por Nível -->
+        <div class="panel items-vault-panel">
+          <div class="panel-header">
+            <div>
+              <h2>🗡️ Cofre de Relíquias &amp; Equipamentos (Desbloqueio por Nível)</h2>
+              <p class="muted-note">Ganhe XP em batalha para subir do Nível 1 ao 20 e liberar relíquias cada vez mais raras.</p>
+            </div>
+            <div class="slot-filter-tabs" id="slotFilterTabs">
+              <button class="slot-tab active" data-slot="ALL">Todos (18)</button>
+              <button class="slot-tab" data-slot="weapon">🗡️ Armas</button>
+              <button class="slot-tab" data-slot="armor">🧥 Vestes</button>
+              <button class="slot-tab" data-slot="relic">📿 Relíquias</button>
+            </div>
+          </div>
+
+          <!-- Barra de Jornada de Nível & Próxima Recompensa -->
+          <div class="level-progression-banner" id="levelProgressionBanner"></div>
+
+          <!-- 3 Slots Atualmente Equipados -->
+          <div class="active-loadout-bar" id="activeLoadoutBar">
+            <!-- Renderizado via JS -->
+          </div>
+
+          <!-- Grade de Todos os Itens -->
+          <div class="items-catalog-grid" id="itemsCatalogGrid">
+            <!-- Renderizado via JS -->
+          </div>
+        </div>
+
+      </div>
+    </section>
+
+    <!-- ==================== ABA 3: GRIMÓRIO DE QUESTÕES ==================== -->
+    <section class="tab-panel" id="tab-grimoire">
+      <div class="grimoire-grid">
+
+        <!-- Formulário para Cadastrar ou Importar Questões -->
+        <div class="panel">
+          <div class="panel-header">
+            <h2>✍️ Inscrever Nova Questão no Grimório</h2>
+          </div>
+          <form id="formAddQuestion" class="question-form">
+            <div class="config-row">
+              <div class="form-group">
+                <label for="qCategory">Frente do Módulo</label>
+                <select id="qCategory" required>
+                  <option value="Tutorias">Tutorias</option>
+                  <option value="Seminários">Seminários</option>
+                  <option value="Aulas CM">Aulas CM</option>
+                  <option value="Aulas CC">Aulas CC</option>
+                </select>
+              </div>
+              <div class="form-group">
+                <label for="qTopic">Tema da Aula / Pauta</label>
+                <input type="text" id="qTopic" placeholder="Ex: Síndrome Nefrítica, TVP..." required />
+              </div>
+            </div>
+
+            <div class="config-row">
+              <div class="form-group">
+                <label for="qArea">Especialidade (Afinidade RPG)</label>
+                <select id="qArea" required>
+                  <option value="Nefrologia & Potássio">Nefrologia &amp; Potássio</option>
+                  <option value="Neurologia">Neurologia</option>
+                  <option value="Reumatologia">Reumatologia</option>
+                  <option value="Dermato & Hemato">Dermato &amp; Hemato</option>
+                  <option value="Clínica Cirúrgica">Clínica Cirúrgica</option>
+                </select>
+              </div>
+              <div class="form-group">
+                <label for="qBanca">Instituição / Banca</label>
+                <input type="text" id="qBanca" placeholder="Ex: USP-SP, ENARE" value="ENARE" required />
+              </div>
+              <div class="form-group">
+                <label for="qDiff">Dificuldade</label>
+                <select id="qDiff">
+                  <option value="Fácil">Fácil</option>
+                  <option value="Média" selected>Média</option>
+                  <option value="Difícil">Difícil</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="form-group">
+              <label for="qStem">Caso Clínico / Enunciado</label>
+              <textarea id="qStem" rows="4" placeholder="Descreva o caso clínico completo da questão..." required></textarea>
+            </div>
+
+            <div class="options-inputs">
+              <div class="form-group">
+                <label>Alternativa A</label>
+                <input type="text" id="qOpt0" placeholder="Texto da alternativa A" required />
+              </div>
+              <div class="form-group">
+                <label>Alternativa B</label>
+                <input type="text" id="qOpt1" placeholder="Texto da alternativa B" required />
+              </div>
+              <div class="form-group">
+                <label>Alternativa C</label>
+                <input type="text" id="qOpt2" placeholder="Texto da alternativa C" required />
+              </div>
+              <div class="form-group">
+                <label>Alternativa D</label>
+                <input type="text" id="qOpt3" placeholder="Texto da alternativa D" required />
+              </div>
+            </div>
+
+            <div class="config-row">
+              <div class="form-group">
+                <label for="qCorrect">Gabarito Correto</label>
+                <select id="qCorrect">
+                  <option value="0">Alternativa A</option>
+                  <option value="1">Alternativa B</option>
+                  <option value="2">Alternativa C</option>
+                  <option value="3">Alternativa D</option>
+                </select>
+              </div>
+              <div class="form-group" style="flex: 2">
+                <label for="qExplanation">Comentário do Preceptor (Explicação pós-rodada)</label>
+                <input type="text" id="qExplanation" placeholder="Justificativa clínica resumida do gabarito..." required />
+              </div>
+            </div>
+
+            <button type="submit" class="btn-gold btn-block">📜 Salvar Questão no Banco</button>
+          </form>
+
+          <div class="import-export-box">
+            <h4>📦 Importar / Exportar Caderno JSON</h4>
+            <p class="muted-note">Importe listas de questões em lote (.json) ou exporte seu banco completo para compartilhar.</p>
+            <div class="ie-actions">
+              <label class="btn-outline file-label">
+                📂 Importar JSON
+                <input type="file" id="inputImportJson" accept=".json" hidden />
+              </label>
+              <button type="button" class="btn-outline" id="btnExportJson">💾 Exportar Banco (.json)</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Lista do Banco de Questões -->
+        <div class="panel">
+          <div class="panel-header">
+            <h2>📚 Acervo do Módulo (<span id="lblTotalQuestions">35</span> questões)</h2>
+            <select id="filterBankArea" class="select-sm">
+              <option value="TODAS">Todos os Temas (35)</option>
+              <optgroup label="Frentes do Módulo">
+                <option value="CAT:Tutorias">Tutorias (9)</option>
+                <option value="CAT:Seminários">Seminários (5)</option>
+                <option value="CAT:Aulas CM">Aulas CM (10)</option>
+                <option value="CAT:Aulas CC">Aulas CC (11)</option>
+              </optgroup>
+              <optgroup label="Especialidades">
+                <option value="AREA:Nefrologia & Potássio">Nefrologia &amp; Potássio</option>
+                <option value="AREA:Neurologia">Neurologia</option>
+                <option value="AREA:Reumatologia">Reumatologia</option>
+                <option value="AREA:Dermato & Hemato">Dermato &amp; Hemato</option>
+                <option value="AREA:Clínica Cirúrgica">Clínica Cirúrgica</option>
+              </optgroup>
+            </select>
+          </div>
+          <div class="question-bank-list" id="questionBankList">
+            <!-- Renderizado via JS -->
+          </div>
+        </div>
+
+      </div>
+    </section>
+
+    <!-- ==================== ABA 4: CRÔNICAS & REGRAS ==================== -->
+    <section class="tab-panel" id="tab-chronicles">
+      <div class="chronicles-grid">
+        <div class="panel">
+          <div class="panel-header">
+            <h2>⚖️ Leis Arcanas do Combate Médico</h2>
+          </div>
+          <ul class="rules-list">
+            <li>
+              <strong>🎯 Golpe Diagnóstico (Acerto):</strong> Causa dano direto à Vida (HP) do oponente baseado no seu <em>Ataque (ATQ)</em> menos parte da <em>Defesa (DEF)</em> rival.
+            </li>
+            <li>
+              <strong>⚡ Bônus de Velocidade Clínica:</strong> Quanto mais rápido você cravar a resposta correta no cronômetro, maior o dano adicional (+1 a +15 de dano veloz, ampliado por itens como a <em>Ampulheta de Adrenalina</em>).
+            </li>
+            <li>
+              <strong>🔮 Afinidade de Especialidade &amp; Crítico:</strong> Se a questão pertencer à especialidade da sua Classe, seu ataque causa <strong>+15% de dano</strong>. Além disso, sua taxa de Crítico pode multiplicar o golpe em <strong>1.5x</strong>!
+            </li>
+            <li>
+              <strong>🩸 Iatrogenia / Contragolpe (Erro ou Tempo Esgotado):</strong> Errar o diagnóstico ou deixar o tempo zerar causa <strong>autodano</strong> à sua própria vida (reduzido por armaduras e pelo <em>Templário Sanitarista</em>).
+            </li>
+            <li>
+              <strong>🏆 Nocaute ou Sobrevivência:</strong> Se a vida de um duelista chegar a <strong>0 HP</strong>, a luta encerra por Nocaute imediato! Se ambos sobreviverem até a última questão da prova, vence quem terminar com maior percentual de HP (desempate por acertos e velocidade média).
+            </li>
+          </ul>
+        </div>
+
+        <div class="panel">
+          <div class="panel-header">
+            <h2>📜 Histórico de Duelos</h2>
+            <button class="btn-ghost-sm" id="btnResetProfile" title="Reiniciar progresso se desejar">Resetar Perfil</button>
+          </div>
+          <div class="summary-counters" id="chroniclesSummary"></div>
+          <div class="history-list" id="matchHistoryList"></div>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- ==================== TELA DE COMBATE (ARENA SINCRONIZADA) ==================== -->
+  <section class="battle-overlay hidden" id="battleArena">
+    <div class="battle-topbar">
+      <div class="battle-round-pill">
+        <span id="lblBattleMode">DUELO PVP</span> • Questão <strong id="lblRoundIndex">1</strong> de <strong id="lblRoundTotal">8</strong>
+      </div>
+      <button class="btn-surrender" id="btnLeaveBattle">🏳️ Abandonar Luta</button>
+    </div>
+
+    <!-- HUD DOS DOIS LUTADORES -->
+    <div class="fighters-hud">
+
+      <!-- Jogador Local (Esquerda) -->
+      <div class="combatant-card self-card" id="cardSelf">
+        <div class="floating-fx-layer" id="fxSelf"></div>
+        <div class="combatant-main">
+          <div class="combatant-avatar-wrap">
+            <img src="assets/class-mage.jpg" alt="Você" id="battleSelfAvatar" />
+            <span class="streak-badge hidden" id="selfStreakBadge">🔥 2x</span>
+          </div>
+          <div class="combatant-info">
+            <div class="cname-row">
+              <strong id="battleSelfName">Você</strong>
+              <span class="clvl-tag" id="battleSelfLvl">Nv. 1</span>
+            </div>
+            <div class="cclass-row" id="battleSelfClass">Mago Clínico</div>
+            <div class="hp-bar-outer">
+              <div class="hp-bar-inner hp-self" id="hpBarSelf" style="width: 100%"></div>
+              <span class="hp-bar-label" id="hpTextSelf">120 / 120 HP</span>
+            </div>
+            <div class="c-items-row" id="battleSelfItems"></div>
+          </div>
+        </div>
+        <div class="answer-state-bar" id="statusSelf">⏳ Analisando caso...</div>
+      </div>
+
+      <!-- Cronômetro Central -->
+      <div class="timer-orb-wrap">
+        <div class="timer-orb" id="timerOrb">
+          <span class="timer-num" id="lblTimer">45</span>
+          <small>SEG</small>
+        </div>
+      </div>
+
+      <!-- Oponente (Direita) -->
+      <div class="combatant-card opp-card" id="cardOpp">
+        <div class="floating-fx-layer" id="fxOpp"></div>
+        <div class="combatant-main reverse">
+          <div class="combatant-avatar-wrap">
+            <img src="assets/class-surgeon.jpg" alt="Rival" id="battleOppAvatar" />
+            <span class="streak-badge hidden" id="oppStreakBadge">🔥 2x</span>
+          </div>
+          <div class="combatant-info">
+            <div class="cname-row">
+              <strong id="battleOppName">Rival</strong>
+              <span class="clvl-tag" id="battleOppLvl">Nv. 1</span>
+            </div>
+            <div class="cclass-row" id="battleOppClass">Cirurgião Guerreiro</div>
+            <div class="hp-bar-outer">
+              <div class="hp-bar-inner hp-opp" id="hpBarOpp" style="width: 100%"></div>
+              <span class="hp-bar-label" id="hpTextOpp">125 / 125 HP</span>
+            </div>
+            <div class="c-items-row" id="battleOppItems"></div>
+          </div>
+        </div>
+        <div class="answer-state-bar" id="statusOpp">⏳ Analisando caso...</div>
+      </div>
+
+    </div>
+
+    <!-- PERGAMINHO DA QUESTÃO MÉDICA -->
+    <div class="question-arena-box">
+      <div class="q-meta-bar">
+        <span class="q-area-tag" id="battleQArea">Clínica Médica</span>
+        <span class="q-banca-tag" id="battleQBanca">USP-SP</span>
+        <span class="q-diff-tag" id="battleQDiff">Média</span>
+        <span class="q-affinity-tag hidden" id="battleAffinityTag">🔮 Afinidade de Classe Ativa (+15% ATQ)</span>
+      </div>
+
+      <div class="q-stem-text" id="battleQStem">
+        Carregando caso clínico...
+      </div>
+
+      <div class="q-options-grid" id="battleOptionsGrid">
+        <!-- 4 botões gerados via JS -->
+      </div>
+
+      <!-- Resumo de Dano da Rodada + Comentário do Preceptor -->
+      <div class="round-resolution-box hidden" id="roundResolutionBox">
+        <div class="combat-log-banner" id="combatLogBanner"></div>
+        <div class="preceptor-comment">
+          <strong>📖 Comentário do Preceptor:</strong>
+          <p id="lblExplanation"></p>
+        </div>
+        <div class="next-round-row">
+          <span class="auto-next-hint" id="lblNextHint">Pronto para o próximo embate</span>
+          <button class="btn-gold" id="btnNextRound">Próxima Questão ⚔️</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ==================== MODAL DE FIM DE LUTA (VITÓRIA / DERROTA + XP) ==================== -->
+  <div class="modal-backdrop hidden" id="resultModal">
+    <div class="modal-card">
+      <div class="result-crest" id="resCrest">🏆</div>
+      <h2 class="result-title" id="resTitle">VITÓRIA ÉPICA!</h2>
+      <p class="result-subtitle" id="resSubtitle">Você sobreviveu ao plantão mortal e derrotou seu oponente!</p>
+
+      <div class="result-scoreboard" id="resScoreboard"></div>
+
+      <div class="xp-reward-box">
+        <div class="xp-gain-header">
+          <span>Experiência Conquistada</span>
+          <strong class="xp-gain-amount" id="resXpGain">+140 XP</strong>
+        </div>
+        <div class="xp-bar-large">
+          <div class="xp-bar-large-fill" id="resXpBarFill" style="width: 0%"></div>
+        </div>
+        <div class="xp-level-caption" id="resLevelCaption">Nível 2 • Interno Plantonista</div>
+      </div>
+
+      <!-- Alerta de SUBIDA DE NÍVEL (Level Up!) -->
+      <div class="levelup-alert hidden" id="resLevelUpBox">
+        <h4 id="resLevelUpTitle">🎉 LEVEL UP! Você alcançou o Nível 2!</h4>
+        <p id="resLevelUpStats">+6 HP Máx, +1 ATQ, +1 DEF adicionados permanentemente ao seu herói!</p>
+      </div>
+
+      <!-- Alerta de novos itens desbloqueados pelo novo Nível! -->
+      <div class="unlocked-items-alert hidden" id="resUnlockedBox">
+        <h4>🔓 Relíquias Desbloqueadas pelo seu Novo Nível!</h4>
+        <div class="unlocked-list" id="resUnlockedList"></div>
+      </div>
+
+      <div class="modal-actions">
+        <button class="btn-gold" id="btnResultToArsenal">🛡️ Equipar Itens no Arsenal</button>
+        <button class="btn-outline" id="btnResultClose">Voltar à Arena</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== MODAL SALÃO DE HERÓIS (PERFIS & SAVE) ==================== -->
+  <div class="modal-backdrop hidden" id="profilesModal">
+    <div class="modal-card modal-wide">
+      <div class="panel-header" style="margin-bottom: 14px;">
+        <h2>👥 Salão de Heróis &amp; Gerenciador de Saves</h2>
+        <button class="btn-outline" id="btnCloseProfilesModal" style="padding: 6px 12px;">✕ Fechar</button>
+      </div>
+
+      <!-- Criar Novo Jogador -->
+      <form id="formCreateProfile" class="new-profile-bar">
+        <div class="form-group" style="flex: 1.4;">
+          <label for="inputNewProfileName">Novo Jogador</label>
+          <input type="text" id="inputNewProfileName" maxlength="24" placeholder="Nome (ex: Dr. João, Dra. Ana...)" required />
+        </div>
+        <div class="form-group" style="flex: 1.4;">
+          <label for="selNewProfileClass">Classe Inicial</label>
+          <select id="selNewProfileClass"></select>
+        </div>
+        <button type="submit" class="btn-gold" style="align-self: flex-end; padding: 10px 18px;">➕ Criar e Jogar</button>
+      </form>
+
+      <!-- Lista de Perfis Locais / Ranking -->
+      <div class="profiles-list-title">
+        <span>🏆 Jogadores Salvos neste Navegador (progresso salvo automaticamente)</span>
+      </div>
+      <div class="saved-profiles-list" id="savedProfilesList"></div>
+
+      <!-- Exportar / Importar Save -->
+      <div class="save-backup-box">
+        <h4>💾 Portabilidade de Save (Backup em Arquivo ou Código)</h4>
+        <p class="muted-note">Exporte seu progresso para jogar em outro computador/celular ou faça backup de todos os jogadores.</p>
+
+        <div class="save-buttons-row">
+          <button type="button" class="btn-gold" id="btnExportActiveSave" style="padding: 9px 14px; font-size: 0.84rem;">
+            ⬇️ Baixar Save do Jogador Atual (.json)
+          </button>
+          <button type="button" class="btn-outline" id="btnExportAllSaves" style="padding: 9px 14px; font-size: 0.84rem;">
+            📦 Backup de Todos os Jogadores (.json)
+          </button>
+          <label class="btn-emerald file-label" style="padding: 9px 14px; font-size: 0.84rem;">
+            📂 Importar Arquivo de Save (.json)
+            <input type="file" id="inputImportSaveFile" accept=".json" hidden />
+          </label>
+        </div>
+
+        <div class="save-code-row">
+          <input type="text" id="inputSaveCode" placeholder="Ou cole aqui um Código Rúnico de Save (MEDSAVE:...) para restaurar" />
+          <button type="button" class="btn-outline" id="btnCopySaveCode" title="Copiar código do jogador atual">📋 Copiar Código</button>
+          <button type="button" class="btn-crimson" id="btnImportSaveCode">Restaurar Código</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast Notification -->
+  <div class="toast-container" id="toastContainer"></div>
+
+  <script src="js/rpg-data.js"></script>
+  <script src="js/questions.js"></script>
+  <script src="js/network.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
